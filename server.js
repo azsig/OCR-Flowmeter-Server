@@ -95,9 +95,43 @@ app.post('/upload', upload.single('image'), (req, res) => {
   });
 });
 
+// GET /latest — download the most recently uploaded image
+app.get('/latest', (req, res) => {
+  fs.readdir(UPLOAD_DIR, (err, files) => {
+    if (err) {
+      return res.status(500).json({ success: false, message: 'Could not list files' });
+    }
+
+    // Filter for image files and sort by modification time (descending)
+    const images = files
+      .filter(file => /\.(jpg|jpeg|png|bmp)$/i.test(file))
+      .map(file => ({
+        name: file,
+        time: fs.statSync(path.join(UPLOAD_DIR, file)).mtime.getTime(),
+      }))
+      .sort((a, b) => b.time - a.time);
+
+    if (images.length === 0) {
+      return res.status(404).json({ success: false, message: 'No images found' });
+    }
+
+    const latestImage = images[0].name;
+    const filePath = path.join(UPLOAD_DIR, latestImage);
+    res.download(filePath, latestImage);
+  });
+});
+
 // GET / — simple health check
 app.get('/', (_req, res) => {
-  res.json({ status: 'ok', message: 'OCR Flowmeter Server is running' });
+  const files = fs.readdirSync(UPLOAD_DIR);
+  const imageCount = files.filter(file => /\.(jpg|jpeg|png|bmp)$/i.test(file)).length;
+  res.json({ 
+    status: 'ok', 
+    message: 'OCR Flowmeter Server is running',
+    stats: {
+      total_images: imageCount
+    }
+  });
 });
 
 // Error handler for multer and other errors
