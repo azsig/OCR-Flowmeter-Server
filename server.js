@@ -1,3 +1,4 @@
+require('dotenv').config();
 const express = require('express');
 const multer = require('multer');
 const path = require('path');
@@ -5,12 +6,43 @@ const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+const API_KEY = process.env.API_KEY;
 const UPLOAD_DIR = path.join(__dirname, 'uploads');
 
 // Ensure uploads directory exists
 if (!fs.existsSync(UPLOAD_DIR)) {
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 }
+
+// API Key Validation Middleware
+app.use((req, res, next) => {
+  if (!API_KEY) {
+    console.warn(`[${new Date().toISOString()}] Warning: API_KEY is not set. Server is unprotected.`);
+    return next();
+  }
+
+  const clientApiKey = req.headers['x-api-key'];
+  if (clientApiKey === API_KEY) {
+    return next();
+  }
+
+  console.warn(`[${new Date().toISOString()}] Unauthorized access attempt from ${req.ip}`);
+  res.status(401).json({ success: false, message: 'Unauthorized: Invalid or missing API Key' });
+});
+
+// Middleware to handle raw binary uploads from ESP32-CAM
+app.use('/upload', (req, res, next) => {
+  if (req.headers['content-type'] === 'image/jpeg') {
+    let data = [];
+    req.on('data', chunk => data.push(chunk));
+    req.on('end', () => {
+      req.rawBody = Buffer.concat(data);
+      next();
+    });
+  } else {
+    next();
+  }
+});
 
 // Configure multer disk storage
 const storage = multer.diskStorage({
@@ -41,6 +73,15 @@ const upload = multer({
 
 // POST /upload — receive an image from ESPCam
 app.post('/upload', upload.single('image'), (req, res) => {
+  // Handle raw body (from HTTPClient raw POST)
+  if (req.rawBody) {
+    const filename = `espcam_${Date.now()}.jpg`;
+    const filePath = path.join(UPLOAD_DIR, filename);
+    fs.writeFileSync(filePath, req.rawBody);
+    console.log(`[${new Date().toISOString()}] Image saved (raw): ${filename}`);
+    return res.status(200).json({ success: true, filename });
+  }
+
   if (!req.file) {
     return res.status(400).json({ success: false, message: 'No image file received' });
   }
@@ -65,7 +106,7 @@ app.use((err, _req, res, _next) => {
   res.status(400).json({ success: false, message: err.message });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, '0.0.0.0', () => {
   console.log(`OCR Flowmeter Server running on port ${PORT}`);
   console.log(`Images will be saved to: ${UPLOAD_DIR}`);
 });

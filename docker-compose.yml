@@ -1,0 +1,12 @@
+services:
+  ocr-server:
+    build: .
+    container_name: ocr-flowmeter-server
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - API_KEY=${API_KEY:-your_secret_api_key_here}
+      - PORT=3000
+    volumes:
+      - ./uploads:/app/uploads
+    restart: unless-stopped
